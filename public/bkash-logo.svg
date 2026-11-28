@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 48" fill="none">
+  <rect width="120" height="48" rx="10" fill="#E2136E" fill-opacity="0.08"/>
+  <path d="M22 14L34 22L28 34L18 28L22 14Z" fill="#E2136E"/>
+  <path d="M34 22L42 18L36 29L28 34L34 22Z" fill="#C20E5B"/>
+  <text x="50" y="30" fill="#E2136E" font-family="Arial, sans-serif" font-weight="800" font-size="18">bKash</text>
+</svg>

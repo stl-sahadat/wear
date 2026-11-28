@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 190" fill="none">
+  <!-- Custom Geometric STL Monogram Mark -->
+  <g fill="#0A0A0A">
+    <!-- Outer architectural frame cut -->
+    <path d="M36 22H204V32H46V108H36V22Z"/>
+    <path d="M204 118H36V108H194V32H204V118Z"/>
+
+    <!-- S (bold geometric block) -->
+    <path d="M58 46H94V56H68V65H94V94H58V84H84V75H58V46Z"/>
+
+    <!-- T (architectural crossbar + stem) -->
+    <path d="M102 46H142V56H127V94H117V56H102V46Z"/>
+
+    <!-- L (clean corner L) -->
+    <path d="M150 46H160V84H182V94H150V46Z"/>
+  </g>
+
+  <!-- Tracked "WEAR" Wordmark Underneath -->
+  <text
+    x="122"
+    y="158"
+    text-anchor="middle"
+    fill="#0A0A0A"
+    font-family="'Plus Jakarta Sans', 'Inter', 'Helvetica Neue', Arial, sans-serif"
+    font-size="24"
+    font-weight="800"
+    letter-spacing="12"
+  >WEAR</text>
+</svg>

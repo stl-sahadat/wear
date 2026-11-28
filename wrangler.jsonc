@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "stl-wear",
+  "compatibility_date": "2025-11-01",
+  "pages_build_output_dir": "./out",
+  "kv_namespaces": [
+    {
+      "binding": "STL_WEAR_DB",
+      "id": "8f20dc0291d54fb8aa516849d9719b4d"
+    }
+  ]
+}
