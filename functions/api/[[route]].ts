@@ -3,9 +3,12 @@ import { PAYMENT_SETTINGS, WEB_SETTINGS } from "../../src/lib/constants";
 import type {
   Category,
   Coupon,
+  CustomerUser,
   Order,
   OrderStatus,
+  OrderStatusHistoryItem,
   Product,
+  PublicCustomerProfile,
   StoreDatabase,
 } from "../../src/lib/types";
 import { generateObjectId } from "../../src/lib/utils";
@@ -37,7 +40,9 @@ interface PagesContext {
 const DB_KEY = "stl_wear_db_v1";
 const ADMIN_SECRET_KEY = "stl_wear_admin_secret_v1";
 const ADMIN_COOKIE_NAME = "stl_admin_session";
+const CUSTOMER_COOKIE_NAME = "stl_customer_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
+const CUSTOMER_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 const VALID_ORDER_STATUSES: OrderStatus[] = [
   "pending",
   "confirmed",
@@ -189,9 +194,186 @@ async function getAdminSession(
   return { user: verified.u };
 }
 
-function buildCookieHeader(value: string, maxAge: number, isHttps: boolean): string {
+function buildNamedCookieHeader(
+  name: string,
+  value: string,
+  maxAge: number,
+  isHttps: boolean
+): string {
   const secureFlag = isHttps ? "; Secure" : "";
-  return `${ADMIN_COOKIE_NAME}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureFlag}`;
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secureFlag}`;
+}
+
+function buildCookieHeader(value: string, maxAge: number, isHttps: boolean): string {
+  return buildNamedCookieHeader(ADMIN_COOKIE_NAME, value, maxAge, isHttps);
+}
+
+function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("880") && digits.length === 13) {
+    return `0${digits.slice(3)}`;
+  }
+  if (digits.startsWith("1") && digits.length === 10) {
+    return `0${digits}`;
+  }
+  return digits;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(new ArrayBuffer(hex.length / 2));
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+async function hashPassword(password: string, existingSaltHex?: string) {
+  const saltBytes = existingSaltHex
+    ? hexToBytes(existingSaltHex)
+    : crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)));
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: saltBytes,
+      iterations: 100000,
+      hash: "SHA-256",
+    },
+    keyMaterial,
+    256
+  );
+  return {
+    hash: bytesToHex(new Uint8Array(derived)),
+    salt: bytesToHex(saltBytes),
+  };
+}
+
+async function verifyPasswordHash(
+  password: string,
+  expectedHash: string,
+  saltHex: string
+): Promise<boolean> {
+  const { hash } = await hashPassword(password, saltHex);
+  return sha256Equal(hash, expectedHash);
+}
+
+async function createTypedToken(
+  payloadObj: Record<string, unknown>,
+  secret: string
+): Promise<string> {
+  const payloadB64 = toBase64Url(new TextEncoder().encode(JSON.stringify(payloadObj)));
+  const key = await getHmacKey(secret);
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  const sigB64 = toBase64Url(new Uint8Array(sigBuf));
+  return `${payloadB64}.${sigB64}`;
+}
+
+async function verifyTypedToken(
+  token: string,
+  secret: string
+): Promise<Record<string, unknown> | null> {
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  const sigBytes = fromBase64Url(sigB64);
+  const payloadBytes = fromBase64Url(payloadB64);
+  if (!sigBytes || !payloadBytes) return null;
+  const key = await getHmacKey(secret);
+  const ok = await crypto.subtle.verify(
+    "HMAC",
+    key,
+    sigBytes,
+    new TextEncoder().encode(payloadB64)
+  );
+  if (!ok) return null;
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(payloadBytes)) as Record<
+      string,
+      unknown
+    >;
+    if (typeof parsed.exp !== "number" || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function getCustomerSession(
+  request: Request,
+  env: PagesEnv
+): Promise<{ customerId: string } | null> {
+  const token = readCookie(request, CUSTOMER_COOKIE_NAME);
+  if (!token) return null;
+  const secret = await getAdminSecret(env);
+  const verified = await verifyTypedToken(token, secret);
+  if (!verified || verified.role !== "customer" || typeof verified.sub !== "string") {
+    return null;
+  }
+  return { customerId: verified.sub };
+}
+
+function toPublicCustomer(customer: CustomerUser): PublicCustomerProfile {
+  return {
+    _id: customer._id,
+    name: customer.name,
+    phone: customer.phone,
+    email: customer.email,
+    division: customer.division,
+    district: customer.district,
+    upazila: customer.upazila,
+    address: customer.address,
+    createdAt: customer.createdAt,
+    updatedAt: customer.updatedAt,
+  };
+}
+
+function defaultStatusMessage(status: OrderStatus): string {
+  switch (status) {
+    case "pending":
+      return "Order received and waiting for store confirmation.";
+    case "confirmed":
+      return "Order has been confirmed and is being prepared for dispatch.";
+    case "shipped":
+      return "Parcel has been handed over to the courier and is on the way.";
+    case "delivered":
+      return "Order delivered successfully.";
+    case "cancelled":
+      return "Order has been cancelled.";
+  }
+}
+
+function normalizeOrderForTracking(order: Order): Order {
+  const fallbackHistory: OrderStatusHistoryItem[] = [
+    {
+      status: "pending",
+      message: defaultStatusMessage("pending"),
+      timestamp: order.createdAt,
+    },
+  ];
+  if (order.status !== "pending") {
+    fallbackHistory.push({
+      status: order.status,
+      message: order.trackingNote || defaultStatusMessage(order.status),
+      timestamp: order.updatedAt || order.createdAt,
+    });
+  }
+  return {
+    ...order,
+    statusHistory:
+      Array.isArray(order.statusHistory) && order.statusHistory.length > 0
+        ? order.statusHistory
+        : fallbackHistory,
+  };
 }
 
 function buildSeedDb(): StoreDatabase {
@@ -201,6 +383,7 @@ function buildSeedDb(): StoreDatabase {
     categories: Array.isArray(raw.categories) ? structuredClone(raw.categories) : [],
     heroSlides: Array.isArray(raw.heroSlides) ? structuredClone(raw.heroSlides) : [],
     orders: Array.isArray(raw.orders) ? structuredClone(raw.orders) : [],
+    customers: Array.isArray(raw.customers) ? structuredClone(raw.customers) : [],
     coupons: Array.isArray(raw.coupons) ? structuredClone(raw.coupons as Coupon[]) : [],
     visitorStats: raw.visitorStats
       ? structuredClone(raw.visitorStats)
@@ -220,6 +403,7 @@ async function getDb(env: PagesEnv): Promise<StoreDatabase> {
     if (existing) {
       if (!existing.paymentSettings) existing.paymentSettings = PAYMENT_SETTINGS;
       if (!existing.webSettings) existing.webSettings = WEB_SETTINGS;
+      if (!Array.isArray(existing.customers)) existing.customers = [];
       return existing;
     }
     const seeded = buildSeedDb();
@@ -332,6 +516,269 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
 
     return jsonResponse({ success: false, message: "Not Found" }, 404);
+  }
+
+  // Customer Authentication & Profile
+  if (resource === "auth") {
+    const db = await getDb(env);
+    if (!Array.isArray(db.customers)) db.customers = [];
+
+    if (id === "me" && method === "GET") {
+      const session = await getCustomerSession(request, env);
+      if (!session) {
+        return jsonResponse({ success: true, authenticated: false, data: null });
+      }
+      const customer = db.customers.find((c) => c._id === session.customerId);
+      if (!customer) {
+        return jsonResponse({ success: true, authenticated: false, data: null });
+      }
+      return jsonResponse({
+        success: true,
+        authenticated: true,
+        data: toPublicCustomer(customer),
+      });
+    }
+
+    if (id === "register" && method === "POST") {
+      const body = await parseJsonBody(request);
+      const name = String(body?.name || "").trim();
+      const rawPhone = String(body?.phone || "").trim();
+      const phone = normalizePhone(rawPhone);
+      const emailRaw = String(body?.email || "").trim().toLowerCase();
+      const email = emailRaw || undefined;
+      const password = String(body?.password || "");
+
+      if (name.length < 2 || phone.length < 10 || password.length < 6) {
+        return jsonResponse(
+          {
+            success: false,
+            message: "Valid name, phone number, and password (min 6 chars) are required",
+          },
+          400
+        );
+      }
+
+      const duplicate = db.customers.find(
+        (c) =>
+          normalizePhone(c.phone) === phone ||
+          (email && c.email && c.email.toLowerCase() === email)
+      );
+      if (duplicate) {
+        return jsonResponse(
+          {
+            success: false,
+            message: "An account with this phone number or email already exists",
+          },
+          409
+        );
+      }
+
+      const now = new Date().toISOString();
+      const { hash, salt } = await hashPassword(password);
+      const customer: CustomerUser = {
+        _id: generateObjectId(),
+        name,
+        phone,
+        email,
+        passwordHash: hash,
+        passwordSalt: salt,
+        division: body?.division ? String(body.division).trim() : "",
+        district: body?.district ? String(body.district).trim() : "",
+        upazila: body?.upazila ? String(body.upazila).trim() : "",
+        address: body?.address ? String(body.address).trim() : "",
+        createdAt: now,
+        updatedAt: now,
+      };
+      db.customers.unshift(customer);
+
+      // Link any previous guest orders placed with the same phone number
+      for (const order of db.orders) {
+        if (!order.customerId && normalizePhone(order.phone) === phone) {
+          order.customerId = customer._id;
+        }
+      }
+
+      await saveDb(env, db);
+      const secret = await getAdminSecret(env);
+      const token = await createTypedToken(
+        {
+          sub: customer._id,
+          role: "customer",
+          exp: Date.now() + CUSTOMER_SESSION_TTL_SECONDS * 1000,
+        },
+        secret
+      );
+
+      return jsonResponse(
+        {
+          success: true,
+          authenticated: true,
+          data: toPublicCustomer(customer),
+        },
+        201,
+        {
+          "Set-Cookie": buildNamedCookieHeader(
+            CUSTOMER_COOKIE_NAME,
+            token,
+            CUSTOMER_SESSION_TTL_SECONDS,
+            isHttps
+          ),
+        }
+      );
+    }
+
+    if (id === "login" && method === "POST") {
+      const body = await parseJsonBody(request);
+      const identifierRaw = String(body?.identifier || body?.phone || body?.email || "").trim();
+      const password = String(body?.password || "");
+      if (!identifierRaw || !password) {
+        return jsonResponse(
+          { success: false, message: "Phone/email and password are required" },
+          400
+        );
+      }
+
+      const normalizedPhone = normalizePhone(identifierRaw);
+      const normalizedEmail = identifierRaw.toLowerCase();
+      const customer = db.customers.find(
+        (c) =>
+          (normalizedPhone.length >= 6 && normalizePhone(c.phone) === normalizedPhone) ||
+          (c.email && c.email.toLowerCase() === normalizedEmail)
+      );
+      if (!customer) {
+        return jsonResponse(
+          { success: false, message: "Invalid phone/email or password" },
+          401
+        );
+      }
+
+      const ok = await verifyPasswordHash(
+        password,
+        customer.passwordHash,
+        customer.passwordSalt
+      );
+      if (!ok) {
+        return jsonResponse(
+          { success: false, message: "Invalid phone/email or password" },
+          401
+        );
+      }
+
+      const secret = await getAdminSecret(env);
+      const token = await createTypedToken(
+        {
+          sub: customer._id,
+          role: "customer",
+          exp: Date.now() + CUSTOMER_SESSION_TTL_SECONDS * 1000,
+        },
+        secret
+      );
+
+      return jsonResponse(
+        {
+          success: true,
+          authenticated: true,
+          data: toPublicCustomer(customer),
+        },
+        200,
+        {
+          "Set-Cookie": buildNamedCookieHeader(
+            CUSTOMER_COOKIE_NAME,
+            token,
+            CUSTOMER_SESSION_TTL_SECONDS,
+            isHttps
+          ),
+        }
+      );
+    }
+
+    if (id === "logout" && method === "POST") {
+      return jsonResponse(
+        { success: true, authenticated: false },
+        200,
+        {
+          "Set-Cookie": buildNamedCookieHeader(CUSTOMER_COOKIE_NAME, "", 0, isHttps),
+        }
+      );
+    }
+
+    if (id === "profile" && method === "PUT") {
+      const session = await getCustomerSession(request, env);
+      if (!session) {
+        return jsonResponse(
+          { success: false, message: "Please sign in to update your profile" },
+          401
+        );
+      }
+      const customer = db.customers.find((c) => c._id === session.customerId);
+      if (!customer) {
+        return jsonResponse({ success: false, message: "Account not found" }, 404);
+      }
+      const body = await parseJsonBody(request);
+      if (!body) {
+        return jsonResponse({ success: false, message: "Invalid JSON payload" }, 400);
+      }
+      const nextName = String(body.name || customer.name).trim();
+      if (nextName.length < 2) {
+        return jsonResponse({ success: false, message: "Name is too short" }, 400);
+      }
+      const nextEmail = body.email !== undefined
+        ? String(body.email || "").trim().toLowerCase() || undefined
+        : customer.email;
+      if (
+        nextEmail &&
+        db.customers.some(
+          (c) => c._id !== customer._id && c.email?.toLowerCase() === nextEmail
+        )
+      ) {
+        return jsonResponse(
+          { success: false, message: "This email is already in use" },
+          409
+        );
+      }
+
+      customer.name = nextName;
+      customer.email = nextEmail;
+      if (body.division !== undefined) customer.division = String(body.division || "").trim();
+      if (body.district !== undefined) customer.district = String(body.district || "").trim();
+      if (body.upazila !== undefined) customer.upazila = String(body.upazila || "").trim();
+      if (body.address !== undefined) customer.address = String(body.address || "").trim();
+      customer.updatedAt = new Date().toISOString();
+
+      await saveDb(env, db);
+      return jsonResponse({ success: true, data: toPublicCustomer(customer) });
+    }
+
+    return jsonResponse({ success: false, message: "Not Found" }, 404);
+  }
+
+  // Authenticated Customer Order Portal
+  if (resource === "customer" && id === "orders" && method === "GET") {
+    const session = await getCustomerSession(request, env);
+    if (!session) {
+      return jsonResponse(
+        { success: false, message: "Please sign in to view your orders" },
+        401
+      );
+    }
+    const db = await getDb(env);
+    const customer = (db.customers || []).find((c) => c._id === session.customerId);
+    if (!customer) {
+      return jsonResponse({ success: false, message: "Customer account not found" }, 401);
+    }
+    const custPhone = normalizePhone(customer.phone);
+    const matched = db.orders
+      .filter(
+        (o) =>
+          o.customerId === customer._id ||
+          (custPhone.length >= 6 && normalizePhone(o.phone) === custPhone)
+      )
+      .sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      )
+      .map(normalizeOrderForTracking);
+
+    return jsonResponse({ success: true, data: matched });
   }
 
   // Products
@@ -634,9 +1081,12 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         if (cpn) cpn.usedCount += 1;
       }
 
+      const customerSession = await getCustomerSession(request, env);
+      const nowIso = new Date().toISOString();
       const order: Order = {
         _id: generateObjectId(),
         orderNumber: `STL-${Date.now().toString().slice(-6)}`,
+        customerId: customerSession?.customerId,
         name,
         phone,
         alterPhone: body.alterPhone ? String(body.alterPhone) : undefined,
@@ -663,7 +1113,15 @@ export async function onRequest(context: PagesContext): Promise<Response> {
           ? String(body.senderBkashNumber)
           : undefined,
         status: "pending",
-        createdAt: new Date().toISOString(),
+        statusHistory: [
+          {
+            status: "pending",
+            message: defaultStatusMessage("pending"),
+            timestamp: nowIso,
+          },
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso,
       };
       db.orders.unshift(order);
       await saveDb(env, db);
@@ -674,11 +1132,45 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
   }
 
+  // Guest / Quick Order Tracking (requires both Order Number and matching Phone)
+  if (resource === "orders" && id === "track" && method === "GET") {
+    const orderNumberQuery = (url.searchParams.get("orderNumber") || "").trim().toUpperCase();
+    const phoneQuery = normalizePhone(url.searchParams.get("phone") || "");
+    if (!orderNumberQuery || phoneQuery.length < 6) {
+      return jsonResponse(
+        {
+          success: false,
+          message: "Order number and matching phone number are required",
+        },
+        400
+      );
+    }
+    const db = await getDb(env);
+    const match = db.orders.find(
+      (o) =>
+        o.orderNumber.toUpperCase() === orderNumberQuery &&
+        normalizePhone(o.phone) === phoneQuery
+    );
+    if (!match) {
+      return jsonResponse(
+        {
+          success: false,
+          message: "No order found matching that Order ID and phone number",
+        },
+        404
+      );
+    }
+    return jsonResponse({
+      success: true,
+      data: normalizeOrderForTracking(match),
+    });
+  }
+
   if (resource === "orders" && id && method === "PATCH") {
     if (!(await getAdminSession(request, env))) return unauthorizedResponse();
     const body = await parseJsonBody(request);
-    const status = String(body?.status || "") as OrderStatus;
-    if (!VALID_ORDER_STATUSES.includes(status)) {
+    const nextStatusRaw = body?.status ? String(body.status) : undefined;
+    if (nextStatusRaw && !VALID_ORDER_STATUSES.includes(nextStatusRaw as OrderStatus)) {
       return jsonResponse({ success: false, message: "Invalid status" }, 400);
     }
     const db = await getDb(env);
@@ -686,9 +1178,51 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     if (!order) {
       return jsonResponse({ success: false, message: "Order not found" }, 404);
     }
-    order.status = status;
+
+    const nowIso = new Date().toISOString();
+    const prevStatus = order.status;
+    if (nextStatusRaw) {
+      order.status = nextStatusRaw as OrderStatus;
+    }
+    if (body?.courierName !== undefined) {
+      order.courierName = String(body.courierName || "").trim() || undefined;
+    }
+    if (body?.trackingCode !== undefined) {
+      order.trackingCode = String(body.trackingCode || "").trim() || undefined;
+    }
+    if (body?.trackingNote !== undefined) {
+      order.trackingNote = String(body.trackingNote || "").trim() || undefined;
+    }
+    order.updatedAt = nowIso;
+
+    if (!Array.isArray(order.statusHistory) || order.statusHistory.length === 0) {
+      order.statusHistory = [
+        {
+          status: "pending",
+          message: defaultStatusMessage("pending"),
+          timestamp: order.createdAt,
+        },
+      ];
+    }
+
+    const statusChanged = Boolean(nextStatusRaw && nextStatusRaw !== prevStatus);
+    const noteProvided = Boolean(body?.trackingNote && String(body.trackingNote).trim());
+    const trackingUpdated = Boolean(body?.courierName || body?.trackingCode);
+    if (statusChanged || noteProvided || trackingUpdated) {
+      const courierPrefix = order.courierName
+        ? `${order.courierName}${order.trackingCode ? ` (${order.trackingCode})` : ""}: `
+        : "";
+      const historyMessage =
+        order.trackingNote || `${courierPrefix}${defaultStatusMessage(order.status)}`;
+      order.statusHistory.push({
+        status: order.status,
+        message: historyMessage,
+        timestamp: nowIso,
+      });
+    }
+
     await saveDb(env, db);
-    return jsonResponse({ success: true, data: order });
+    return jsonResponse({ success: true, data: normalizeOrderForTracking(order) });
   }
 
   // Coupons

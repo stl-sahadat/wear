@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { CartProvider } from "@/context/CartContext";
+import { CustomerAuthProvider } from "@/context/CustomerAuthContext";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -45,10 +46,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <CartProvider>
-        {children}
-        <Toaster richColors position="top-center" />
-      </CartProvider>
+      <CustomerAuthProvider>
+        <CartProvider>
+          {children}
+          <Toaster richColors position="top-center" />
+        </CartProvider>
+      </CustomerAuthProvider>
     </QueryClientProvider>
   );
 }

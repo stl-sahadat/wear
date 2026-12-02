@@ -61,6 +61,10 @@ Public storefront read routes (`GET /api/products`, `GET /api/categories`, `GET 
 
 ---
 
-## Planned Security Enhancements
+## Customer Authentication & Portal Isolation
 
-Future client portal support (Customer Sign In / Sign Up and Order Tracking Portal) will introduce customer-scoped session isolation, per-user salted password hashing (PBKDF2 / Web Crypto), and ownership validation so customers can view only orders linked to their authenticated account.
+Customer accounts (`/login`, `/register`, `/account`) are cryptographically isolated from administrator privileges:
+
+- **Password Storage:** `POST /api/auth/register` and `POST /api/auth/login` use salted PBKDF2-SHA256 (`100,000` iterations, 16-byte random salt) via `crypto.subtle.deriveBits`.
+- **Isolated Session Cookie:** Customer sessions use cookie `stl_customer_session` (`Max-Age=2592000`, `HttpOnly; SameSite=Lax; Secure`), verified strictly for `role === "customer"`. Customer tokens never pass `getAdminSession()`.
+- **Guest Tracking Guard:** `GET /api/orders/track` requires both a matching `orderNumber` and normalized Bangladeshi `phone` number (`normalizePhone`) before returning tracking details.

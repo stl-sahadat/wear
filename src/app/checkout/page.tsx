@@ -18,19 +18,23 @@ import {
   Truck,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { useCart } from "@/context/CartContext";
+import { useCustomerAuth } from "@/context/CustomerAuthContext";
 import { BANGLADESH_LOCATIONS, PAYMENT_SETTINGS } from "@/lib/constants";
 import type { PaymentSettings } from "@/lib/types";
 
 export default function CheckoutPage() {
   const router = useRouter();
   const { cart, clearCart } = useCart();
+  const { customer } = useCustomerAuth();
 
   const [shipping, setShipping] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(false);
   const [placedOrderNumber, setPlacedOrderNumber] = useState("");
+  const [placedOrderPhone, setPlacedOrderPhone] = useState("");
   const [settings, setSettings] = useState<PaymentSettings>(PAYMENT_SETTINGS);
 
   const [form, setForm] = useState({
@@ -69,6 +73,19 @@ export default function CheckoutPage() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!customer) return;
+    setForm((prev) => ({
+      name: prev.name || customer.name || "",
+      phone: prev.phone || customer.phone || "",
+      alterPhone: prev.alterPhone,
+      division: prev.division || customer.division || "",
+      district: prev.district || customer.district || "",
+      upazila: prev.upazila || customer.upazila || "",
+      address: prev.address || customer.address || "",
+    }));
+  }, [customer]);
 
   const calcShipping = (district: string, sub: number, cfg: PaymentSettings) => {
     if (!district) return 0;
@@ -220,6 +237,7 @@ export default function CheckoutPage() {
         throw new Error(json.message || "Failed to place order");
       }
       setPlacedOrderNumber(json.data?.orderNumber || "");
+      setPlacedOrderPhone(form.phone);
       clearCart();
       setOrderSuccess(true);
       window.scrollTo({ top: 0, left: 0, behavior: "instant" });
@@ -256,7 +274,22 @@ export default function CheckoutPage() {
             </p>
           </div>
 
-          <div className="pt-2">
+          <div className="pt-2 space-y-2.5">
+            {placedOrderNumber && (
+              <Link
+                href={`/track-order?orderNumber=${encodeURIComponent(placedOrderNumber)}&phone=${encodeURIComponent(placedOrderPhone)}`}
+                className="w-full flex justify-center items-center px-6 py-3 border border-black text-sm font-semibold rounded-xl text-black bg-white hover:bg-neutral-100 transition-all"
+              >
+                <Truck className="mr-2 h-4 w-4" />
+                Track Live Order Status
+              </Link>
+            )}
+            <Link
+              href={customer ? "/account" : "/register"}
+              className="w-full flex justify-center items-center px-6 py-3 border border-neutral-200 text-sm font-semibold rounded-xl text-neutral-700 bg-neutral-50 hover:bg-neutral-100 transition-all"
+            >
+              {customer ? "View in My Account Portal" : "Sign Up to View All Orders"}
+            </Link>
             <button
               type="button"
               onClick={() => router.push("/products")}

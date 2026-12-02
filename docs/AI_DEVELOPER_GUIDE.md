@@ -78,11 +78,11 @@ npx wrangler pages functions build --outfile /tmp/stl-wear-functions.js
 
 ---
 
-## Planned Feature Backlog (For Next Implementation Phase)
+## Implemented Customer Portal Features
 
-The following items were explicitly requested by Sahadat vai to be tracked for future implementation (NOT yet implemented):
+The customer account and order tracking system is active in production:
 
-1. **Customer Authentication (`Sign In` / `Sign Up`):**
-   Add customer account registration and login flows on the public storefront interface.
-2. **Customer Order Tracking Portal:**
-   Provide a dedicated authenticated customer portal where clients can track what happened to their placed orders (order number, items, payment status, live fulfillment status: `pending`, `confirmed`, `shipped`, `delivered`, `cancelled`, and order history).
+1. **Customer Authentication (`Sign In` / `Sign Up`) (`/login`, `/register`):**
+   PBKDF2 salted password hashing backed by `stl_customer_session` (`HttpOnly` signed cookie), with auto-linking of previous guest orders matching the registered normalized phone number.
+2. **Customer Profile & Order Tracking Portal (`/account`, `/track-order`):**
+   Authenticated customers manage saved delivery addresses and inspect live order status timelines (`pending`, `confirmed`, `shipped`, `delivered`, `cancelled`), courier details (`courierName`, `trackingCode`, `trackingNote`), and activity history. Guests can also track orders by pairing `Order ID` with their checkout phone number at `/track-order`.

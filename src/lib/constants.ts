@@ -41,6 +41,8 @@ export const FOOTER_SETTINGS = {
   whatsappMessage: "Hello! I would like to know more.",
   liveChatText: "Live Chat",
   supportLinks: [
+    { label: "Track Order", href: "/track-order" },
+    { label: "My Account", href: "/account" },
     { label: "Return & Exchange", href: "/return-exchange" },
     { label: "Shipping Policy", href: "/shipping-policy" },
     { label: "Size Guide", href: "/size" },

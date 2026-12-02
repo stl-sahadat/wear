@@ -68,6 +68,13 @@ export interface Coupon {
 
 export type OrderStatus = "pending" | "confirmed" | "shipped" | "delivered" | "cancelled";
 
+export interface OrderStatusHistoryItem {
+  status: OrderStatus;
+  message: string;
+  timestamp: string;
+  location?: string;
+}
+
 export interface OrderItem {
   productId: string;
   name: string;
@@ -81,6 +88,7 @@ export interface OrderItem {
 export interface Order {
   _id: string;
   orderNumber: string;
+  customerId?: string;
   name: string;
   phone: string;
   alterPhone?: string;
@@ -102,7 +110,40 @@ export interface Order {
   transactionId?: string;
   senderBkashNumber?: string;
   status: OrderStatus;
+  courierName?: string;
+  trackingCode?: string;
+  trackingNote?: string;
+  statusHistory?: OrderStatusHistoryItem[];
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CustomerUser {
+  _id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  passwordHash: string;
+  passwordSalt: string;
+  division?: string;
+  district?: string;
+  upazila?: string;
+  address?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicCustomerProfile {
+  _id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  division?: string;
+  district?: string;
+  upazila?: string;
+  address?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface PaymentSettings {
@@ -144,6 +185,7 @@ export interface StoreDatabase {
   categories: Category[];
   heroSlides: HeroSlide[];
   orders: Order[];
+  customers?: CustomerUser[];
   coupons: Coupon[];
   paymentSettings?: PaymentSettings;
   webSettings?: WebSettings;

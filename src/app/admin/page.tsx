@@ -74,6 +74,10 @@ export default function AdminDashboardPage() {
     maxDiscountAmount: "500",
   });
 
+  const [trackingDrafts, setTrackingDrafts] = useState<
+    Record<string, { courierName: string; trackingCode: string; trackingNote: string }>
+  >({});
+
   const handleSessionExpired = () => {
     setAuthenticated(false);
     setOrders([]);
@@ -216,13 +220,45 @@ export default function AdminDashboardPage() {
         handleSessionExpired();
         return;
       }
-      if (!res.ok) throw new Error();
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.message);
       setOrders((prev) =>
-        prev.map((o) => (o._id === orderId ? { ...o, status } : o))
+        prev.map((o) => (o._id === orderId ? json.data || { ...o, status } : o))
       );
       toast.success(`Order status updated to ${status}`);
     } catch {
       toast.error("Failed to update order status");
+    }
+  };
+
+  const handleSaveTracking = async (order: Order) => {
+    const draft = trackingDrafts[order._id] || {
+      courierName: order.courierName || "",
+      trackingCode: order.trackingCode || "",
+      trackingNote: order.trackingNote || "",
+    };
+    try {
+      const res = await fetch(`/api/orders/${order._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courierName: draft.courierName,
+          trackingCode: draft.trackingCode,
+          trackingNote: draft.trackingNote,
+        }),
+      });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.message);
+      if (json?.data) {
+        setOrders((prev) => prev.map((o) => (o._id === order._id ? json.data : o)));
+      }
+      toast.success("Courier & tracking details updated for customer");
+    } catch {
+      toast.error("Failed to update tracking details");
     }
   };
 
@@ -720,6 +756,94 @@ export default function AdminDashboardPage() {
                               </strong>
                             </p>
                           </div>
+                        </div>
+
+                        {/* Courier & Live Customer Tracking Update */}
+                        <div className="pt-3 border-t border-neutral-100 grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                          <Input
+                            placeholder="Courier (e.g. Steadfast)"
+                            value={
+                              trackingDrafts[order._id]?.courierName ??
+                              order.courierName ??
+                              ""
+                            }
+                            onChange={(e) =>
+                              setTrackingDrafts((prev) => ({
+                                ...prev,
+                                [order._id]: {
+                                  courierName: e.target.value,
+                                  trackingCode:
+                                    prev[order._id]?.trackingCode ??
+                                    order.trackingCode ??
+                                    "",
+                                  trackingNote:
+                                    prev[order._id]?.trackingNote ??
+                                    order.trackingNote ??
+                                    "",
+                                },
+                              }))
+                            }
+                            className="h-9 text-xs"
+                          />
+                          <Input
+                            placeholder="Tracking Code"
+                            value={
+                              trackingDrafts[order._id]?.trackingCode ??
+                              order.trackingCode ??
+                              ""
+                            }
+                            onChange={(e) =>
+                              setTrackingDrafts((prev) => ({
+                                ...prev,
+                                [order._id]: {
+                                  courierName:
+                                    prev[order._id]?.courierName ??
+                                    order.courierName ??
+                                    "",
+                                  trackingCode: e.target.value,
+                                  trackingNote:
+                                    prev[order._id]?.trackingNote ??
+                                    order.trackingNote ??
+                                    "",
+                                },
+                              }))
+                            }
+                            className="h-9 text-xs font-mono"
+                          />
+                          <Input
+                            placeholder="Customer Status Note / Location"
+                            value={
+                              trackingDrafts[order._id]?.trackingNote ??
+                              order.trackingNote ??
+                              ""
+                            }
+                            onChange={(e) =>
+                              setTrackingDrafts((prev) => ({
+                                ...prev,
+                                [order._id]: {
+                                  courierName:
+                                    prev[order._id]?.courierName ??
+                                    order.courierName ??
+                                    "",
+                                  trackingCode:
+                                    prev[order._id]?.trackingCode ??
+                                    order.trackingCode ??
+                                    "",
+                                  trackingNote: e.target.value,
+                                },
+                              }))
+                            }
+                            className="h-9 text-xs"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleSaveTracking(order)}
+                            className="h-9 text-xs font-semibold cursor-pointer"
+                          >
+                            Save Tracking
+                          </Button>
                         </div>
                       </div>
                     ))}

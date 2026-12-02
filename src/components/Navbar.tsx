@@ -11,23 +11,27 @@ import {
   Menu,
   PackageX,
   Search,
+  User,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCart } from "@/context/CartContext";
+import { useCustomerAuth } from "@/context/CustomerAuthContext";
 import { WEB_SETTINGS } from "@/lib/constants";
 import type { Product } from "@/lib/types";
 
 const NAV_LINKS = [
   { href: "/products", label: "Products" },
   { href: "/categories", label: "Categories" },
+  { href: "/track-order", label: "Track Order" },
   { href: "/about", label: "About" },
   { href: "/contact", label: "Contact" },
 ];
 
 export function Navbar() {
   const { cart } = useCart();
+  const { customer } = useCustomerAuth();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -307,6 +311,15 @@ export function Navbar() {
               </div>
 
               <Link
+                href={customer ? "/account" : "/login"}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 hover:border-black text-xs lg:text-sm font-semibold text-gray-800 hover:text-black transition-colors whitespace-nowrap"
+                aria-label={customer ? "My Account" : "Sign In"}
+              >
+                <User className="w-3.5 h-3.5" />
+                <span>{customer ? customer.name.split(" ")[0] : "Sign In"}</span>
+              </Link>
+
+              <Link
                 href="/cart"
                 className="relative flex items-center justify-center p-1 hover:opacity-75 transition-opacity"
                 aria-label="Shopping Cart"
@@ -414,6 +427,37 @@ export function Navbar() {
                   {link.label}
                 </Link>
               ))}
+
+              <div className="pt-3 mt-3 border-t border-gray-100 space-y-1">
+                {customer ? (
+                  <Link
+                    href="/account"
+                    onClick={() => setMobileOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-base font-semibold text-black bg-gray-100"
+                  >
+                    <User className="w-4 h-4" />
+                    <span>My Account ({customer.name.split(" ")[0]})</span>
+                  </Link>
+                ) : (
+                  <>
+                    <Link
+                      href="/login"
+                      onClick={() => setMobileOpen(false)}
+                      className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-base font-semibold text-gray-900 hover:bg-gray-50"
+                    >
+                      <User className="w-4 h-4" />
+                      <span>Sign In</span>
+                    </Link>
+                    <Link
+                      href="/register"
+                      onClick={() => setMobileOpen(false)}
+                      className="block px-3 py-2.5 rounded-xl text-base font-medium text-gray-700 hover:text-black hover:bg-gray-50"
+                    >
+                      Create Account (Sign Up)
+                    </Link>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </aside>
